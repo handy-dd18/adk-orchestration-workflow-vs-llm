@@ -22,6 +22,13 @@ class Triage(BaseModel):
     order_id: str | None = None
 
 
+class Plan(BaseModel):
+    """What to look up. Orchestration H checks this list and carries it out itself."""
+
+    categories: list[Literal["return", "shipping", "billing", "other"]]
+    order_ids: list[str] = []
+
+
 class Review(BaseModel):
     ok: bool
     issues: list[str] = []
@@ -33,6 +40,14 @@ TRIAGE = """通販の問い合わせを分類し、注文番号を取り出し�
 - billing：請求額、二重請求など、特定の注文の請求の相談
 - other：上のどれでもないもの
 注文番号は「A-」と4桁の数字です。書かれていなければ null にしてください。"""
+
+PLAN = """通販の問い合わせに答えるために、調べるものを挙げてください。
+categories には、必要な規約の分類を入れます。用件が複数あれば、複数入れてください。
+- return：返品、交換、返金の相談
+- shipping：配送状況、お届け先、配達日時の相談
+- billing：請求額、二重請求など、特定の注文の請求の相談
+- other：上のどれでもないもの
+order_ids には、書かれている注文番号（「A-」と4桁の数字）を入れます。なければ空にしてください。"""
 
 DRAFT = f"""通販の問い合わせへの回答案を日本語で書いてください。今日は {TODAY} です。
 - 渡された注文情報と規約だけを根拠にする。書かれていないことは推測しない。
@@ -72,6 +87,7 @@ def build_agents() -> dict[str, Agent]:
         "triage": Agent(
             name="triage", model=build_model(), instruction=TRIAGE, output_schema=Triage
         ),
+        "plan": Agent(name="plan", model=build_model(), instruction=PLAN, output_schema=Plan),
         "draft": Agent(name="draft", model=build_model(), instruction=DRAFT),
         "review": Agent(
             name="review", model=build_model(), instruction=REVIEW, output_schema=Review
@@ -81,7 +97,7 @@ def build_agents() -> dict[str, Agent]:
 
 def prompt_for(step: str, body: dict) -> str:
     """Turn a step's JSON input into the user message of its agent."""
-    if step == "triage":
+    if step in ("triage", "plan"):
         return f"問い合わせ：\n{body.get('message', '')}"
     parts = [
         f"問い合わせ：\n{body.get('message', '')}",

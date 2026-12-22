@@ -15,12 +15,13 @@ def setup(app, service: str) -> None:
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+    from opentelemetry.sdk.trace.sampling import ALWAYS_ON, DEFAULT_ON
 
     provider = TracerProvider(
         resource=Resource.create({"service.name": service}),
-        # Cloud Run marks most incoming requests as "not sampled". Record them anyway.
-        sampler=ALWAYS_ON,
+        # Cloud Run marks most incoming requests as "not sampled", and the default follows that.
+        # TRACE_ALL records every request, but each span is sent while the service waits.
+        sampler=ALWAYS_ON if os.environ.get("TRACE_ALL") == "true" else DEFAULT_ON,
     )
     # CPU is only allocated during requests, so spans are sent right away instead of in batches.
     provider.add_span_processor(SimpleSpanProcessor(CloudTraceSpanExporter()))

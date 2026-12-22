@@ -166,6 +166,17 @@ resource "google_workflows_workflow" "main" {
   depends_on          = [google_project_service.workflows]
 }
 
+resource "google_workflows_workflow" "hybrid" {
+  name                = "exp2-hybrid"
+  region              = var.region
+  service_account     = google_service_account.runtime["workflow"].id
+  source_contents     = file("${path.module}/../workflow/hybrid.yaml")
+  call_log_level      = "LOG_ERRORS_ONLY"
+  deletion_protection = false
+  user_env_vars       = { STEPS_URL = google_cloud_run_v2_service.steps.uri }
+  depends_on          = [google_project_service.workflows]
+}
+
 output "steps_url" {
   value = google_cloud_run_v2_service.steps.uri
 }

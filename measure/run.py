@@ -24,6 +24,7 @@ PRICE_IN, PRICE_OUT = 0.30 / 1e6, 2.50 / 1e6  # USD per token, Gemini 3.5 Flash-
 BUDGET_USD = 15.0
 RUN_SECONDS = 180  # give up on one run after this
 RESULTS = Path("results")
+WORKFLOWS = {"W": "exp2-main", "H": "exp2-hybrid"}
 APPROVE = {"": None, "yes": True, "no": False}
 
 
@@ -43,14 +44,14 @@ def spent() -> float:
 
 
 class Client:
-    def __init__(self, approve: bool | None = None) -> None:
+    def __init__(self, approve: bool | None = None, workflow: str = "exp2-main") -> None:
         self.approve = approve
         self.http = httpx.AsyncClient(timeout=630)
         self.steps = os.environ["STEPS_URL"]
         self.coordinator = os.environ["COORDINATOR_URL"]
         self.executions = (
             f"https://workflowexecutions.googleapis.com/v1/projects/{os.environ['PROJECT_ID']}"
-            f"/locations/{REGION}/workflows/exp2-main/executions"
+            f"/locations/{REGION}/workflows/{workflow}/executions"
         )
         self.issued = 0.0
 
@@ -147,7 +148,7 @@ class Client:
         self.refresh()
         run_id = uuid.uuid4().hex[:12]
         started = time.time()
-        if mode == "W":
+        if mode in ("W", "H"):
             result = await self.workflow(case["message"], run_id, fault)
         else:
             result = await self.llm(case["message"], run_id, fault, mode)
@@ -189,7 +190,10 @@ async def main() -> None:
     wanted = set(args.cases.split(",")) if args.cases else {c["id"] for c in cases}
     jobs = [(c, i) for i in range(args.repeat) for c in cases if c["id"] in wanted]
     base, new = spent(), 0.0
-    client, gate = Client(APPROVE[args.approve]), asyncio.Semaphore(args.concurrency)
+    client, gate = (
+        Client(APPROVE[args.approve], WORKFLOWS.get(args.mode, "")),
+        asyncio.Semaphore(args.concurrency),
+    )
     client.refresh()
     out = Path(args.out)
 

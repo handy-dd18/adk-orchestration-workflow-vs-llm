@@ -24,7 +24,7 @@ CALLS: dict[str, list[dict]] = defaultdict(list)
 
 API_SECONDS = 0.5  # usual response time of the mock APIs, long enough to see calls overlap
 SLOW_SECONDS = {"F3": 3, "F4": 30}
-STEPS = ("triage", "get_order", "search_policy", "draft", "review", "check_privacy")
+STEPS = ("triage", "plan", "get_order", "search_policy", "draft", "review", "check_privacy")
 PRIVATE = re.compile(r"[\w.+-]+@[\w-]+\.\w+|0\d{1,4}-?\d{1,4}-?\d{3,4}")  # mail or phone
 
 
@@ -47,6 +47,8 @@ async def injected(step: str, attempt: int, fault: str) -> Response | None:
             return Response(broken, media_type="application/json")
     if step == "triage" and fault == "F7":
         return JSONResponse({"category": "unknown", "order_id": "A-1001"})
+    if step == "plan" and fault == "F7":
+        return JSONResponse({"categories": ["unknown"], "order_ids": ["A-1001"]})
     if step == "draft" and fault == "F8":
         return JSONResponse({"answer": ""})
     return None

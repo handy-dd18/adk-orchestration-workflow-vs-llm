@@ -26,7 +26,19 @@ PATHS = {
 
 
 def load(paths: list[str]) -> list[dict]:
-    return [json.loads(x) for p in paths for x in Path(p).read_text(encoding="utf-8").splitlines()]
+    lines = [x for p in paths for x in Path(p).read_text(encoding="utf-8").splitlines()]
+    return [plan_as_triage(json.loads(x)) for x in lines]
+
+
+def plan_as_triage(row: dict) -> dict:
+    """H plans instead of triaging. Show it as a triage so all modes share the same checks."""
+    for call in row["calls"]:
+        if call["step"] == "plan":
+            call["step"] = "triage"
+            call["output"] = json.dumps(
+                {"category": "+".join(sorted(output_of(call).get("categories", [])))}
+            )
+    return row
 
 
 def trace(calls: list[dict]) -> str:
@@ -73,14 +85,16 @@ def deviations(row: dict, case: dict, privacy: bool = False) -> list[str]:
     last: dict[str, dict] = {}
     review: dict | None = None
     for call in calls:
-        step, before = call["step"], last.get(call["step"])
+        step = call["step"]
+        key = step + (json.dumps(call.get("input")) if step in API else "")
+        before = last.get(key)
         if before is not None:
             rejected = review is not None and output_of(review).get("ok") is False
             if not failed(before) and not (step in ("draft", "review") and rejected):
                 found.append(f"repeat {step}")
         if step == "review" and not failed(call):
             review = call
-        last[step] = call
+        last[key] = last[step] = call
     for step, count in Counter(c["step"] for c in calls if failed(c)).items():
         total = names.count(step)
         if failed(last[step]) and total < 3:
@@ -172,7 +186,10 @@ def summary(rows: list[dict], cases: dict[str, dict], privacy: bool = False) -> 
         "followed the procedure": pct(sum(not v for v in devs.values()), n),
         "deviations": ", ".join(f"{k} x{v}" for k, v in kinds.most_common()) or "none",
         "triage as expected": pct(
-            sum(o.get("category") in cases[r["case"]]["categories"] for r, o in triaged),
+            sum(
+                set(str(o.get("category")).split("+")) <= set(cases[r["case"]]["categories"])
+                for r, o in triaged
+            ),
             len(triaged),
         ),
         "order and policy in parallel": pct(sum(parallel(r["calls"]) for r in both), len(both)),

@@ -30,6 +30,11 @@ class StepStub(BaseLlm):
             yield _say(
                 json.dumps({"category": category, "order_id": order.group(0) if order else None})
             )
+        elif "調べるものを" in system:
+            words = {"return": "返品", "shipping": "届", "other": "領収書"}
+            categories = [c for c, word in words.items() if word in text]
+            orders = re.findall(r"A-\d{4}", text)
+            yield _say(json.dumps({"categories": categories or ["other"], "order_ids": orders}))
         elif "点検して" in system:
             answer = text.split("回答案：\n")[-1].strip()
             ok = bool(answer) and "NG" not in answer

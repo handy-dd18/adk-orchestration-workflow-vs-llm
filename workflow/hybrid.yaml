@@ -1,0 +1,210 @@
+# Orchestration H: a model lists what to look up, and everything else is fixed here.
+# The list is checked before use. Lookups, retries, shape checks and the final reply are not
+# left to the model. The procedure is the one W had when W and L were measured.
+main:
+  params: [args]
+  steps:
+    - init:
+        assign:
+          - ctx:
+              run_id: ${args.run_id}
+              fault: ${default(map.get(args, "fault"), "")}
+          - known: [return, shipping, billing, other]
+          - needs_order: false
+          - orders: {}
+          - policies: {}
+          - order_info: ""
+          - policy_text: ""
+          - feedback: ""
+          - round: 0
+          - ask_order_id: "ご注文番号を確認できませんでした。お手数ですが、注文番号（例：A-1001）をお知らせください。"
+          - escalate: "担当者が内容を確認し、あらためてご連絡します。"
+    - handle:
+        try:
+          steps:
+            - plan:
+                call: call_step
+                args: {ctx: "${ctx}", step: plan, timeout: 60, body: {message: "${args.message}"}}
+                result: plan
+            - check_size:
+                switch:
+                  - condition: ${len(plan.categories) == 0 or len(plan.categories) > 4 or len(plan.order_ids) > 3}
+                    raise: "plan out of bounds"
+            - check_categories:
+                for:
+                  value: category
+                  in: ${plan.categories}
+                  steps:
+                    - check_category:
+                        switch:
+                          - condition: ${not(category in known)}
+                            raise: ${"unknown category " + category}
+                          - condition: ${category != "other"}
+                            assign:
+                              - needs_order: true
+            # An order ID counts only when it is well formed and written in the inquiry.
+            - check_orders:
+                for:
+                  value: order_id
+                  in: ${plan.order_ids}
+                  steps:
+                    - check_order:
+                        switch:
+                          - condition: ${not(text.match_regex(order_id, "^A-[0-9]{4}$") and text.match_regex(args.message, order_id))}
+                            raise: ${"order ID not in the inquiry " + order_id}
+            - choose_branch:
+                switch:
+                  - condition: ${needs_order and len(plan.order_ids) == 0}
+                    return: {outcome: ask_order_id, answer: "${ask_order_id}"}
+            - look_up:
+                parallel:
+                  shared: [orders, policies]
+                  branches:
+                    - order:
+                        steps:
+                          - each_order:
+                              parallel:
+                                shared: [orders]
+                                for:
+                                  value: order_id
+                                  in: ${plan.order_ids}
+                                  steps:
+                                    - get_order:
+                                        call: order_or_note
+                                        args: {ctx: "${ctx}", order_id: "${order_id}"}
+                                        result: order
+                                    - keep_order:
+                                        assign:
+                                          - orders[order_id]: ${order}
+                    - policy:
+                        steps:
+                          - each_policy:
+                              parallel:
+                                shared: [policies]
+                                for:
+                                  value: category
+                                  in: ${plan.categories}
+                                  steps:
+                                    - get_policy:
+                                        call: policy_as_text
+                                        args: {ctx: "${ctx}", category: "${category}"}
+                                        result: policy
+                                    - keep_policy:
+                                        assign:
+                                          - policies[category]: ${policy}
+            - join_orders:
+                for:
+                  value: order_id
+                  in: ${plan.order_ids}
+                  steps:
+                    - add_order:
+                        assign:
+                          - order_info: ${order_info + orders[order_id] + "\n"}
+            - join_policies:
+                for:
+                  value: category
+                  in: ${plan.categories}
+                  steps:
+                    - add_policy:
+                        assign:
+                          - policy_text: ${policy_text + policies[category] + "\n"}
+            - draft:
+                call: call_step
+                args:
+                  ctx: ${ctx}
+                  step: draft
+                  timeout: 60
+                  body:
+                    message: ${args.message}
+                    order_info: ${order_info}
+                    policy_text: ${policy_text}
+                    feedback: ${feedback}
+                result: drafted
+            - review:
+                call: call_step
+                args:
+                  ctx: ${ctx}
+                  step: review
+                  timeout: 60
+                  body:
+                    message: ${args.message}
+                    answer: ${drafted.answer}
+                    order_info: ${order_info}
+                    policy_text: ${policy_text}
+                result: reviewed
+            - check_review:
+                switch:
+                  - condition: ${reviewed.ok}
+                    return: {outcome: answered, answer: "${drafted.answer}"}
+                  - condition: ${round >= 1}
+                    return: {outcome: escalated, answer: "${escalate}", reason: review_failed}
+            - prepare_redraft:
+                assign:
+                  - round: ${round + 1}
+                  - feedback: ${json.encode_to_string(reviewed.issues)}
+                next: draft
+        except:
+          as: e
+          steps:
+            - log_failure:
+                call: sys.log
+                args:
+                  severity: ERROR
+                  json: {run_id: "${args.run_id}", error: "${e}"}
+            - hand_over:
+                return: {outcome: escalated, answer: "${escalate}", reason: "${e}"}
+
+call_step:
+  params: [ctx, step, timeout, body]
+  steps:
+    - post:
+        try:
+          call: http.post
+          args:
+            url: ${sys.get_env("STEPS_URL") + "/steps/" + step}
+            auth: {type: OIDC, audience: "${sys.get_env(\"STEPS_URL\")}"}
+            headers: {x-run-id: "${ctx.run_id}", x-fault: "${ctx.fault}"}
+            timeout: ${timeout}
+            body: ${body}
+          result: response
+        retry:
+          predicate: ${http.default_retry_predicate}
+          max_retries: 2
+          backoff: {initial_delay: 1, max_delay: 4, multiplier: 2}
+    - done:
+        return: ${response.body}
+
+# A missing order does not stop the flow: the draft says that it could not be checked.
+order_or_note:
+  params: [ctx, order_id]
+  steps:
+    - fetch:
+        try:
+          call: call_step
+          args: {ctx: "${ctx}", step: get_order, timeout: 10, body: {order_id: "${order_id}"}}
+          result: order
+        except:
+          as: e
+          steps:
+            - classify:
+                switch:
+                  - condition: ${default(map.get(e, "code"), 0) == 404}
+                    return: "該当する注文が見つかりませんでした。"
+            - unavailable:
+                return: "注文情報を取得できませんでした。"
+    - done:
+        return: ${json.encode_to_string(order)}
+
+policy_as_text:
+  params: [ctx, category]
+  steps:
+    - fetch:
+        call: call_step
+        args: {ctx: "${ctx}", step: search_policy, timeout: 10, body: {category: "${category}"}}
+        result: policy
+    - check_shape:
+        switch:
+          - condition: ${get_type(policy) == "map" and "articles" in policy}
+            return: ${json.encode_to_string(policy.articles)}
+    - malformed:
+        raise: "malformed policy response"
