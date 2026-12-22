@@ -44,11 +44,13 @@ PROCEDURE = f"""{GOAL}
    注文情報を取得できなかったときは、order_info に「注文情報を取得できませんでした。」と書いて進む。
    注文が見つからなかったときは、order_info に「該当する注文が見つかりませんでした。」と書いて進む。
    規約を取得できなかったときは、手順7へ進む。
-5. review_answer を呼ぶ。合格なら、回答案を一字も変えずに返して終わる。
+5. review_answer を呼ぶ。合格なら、手順8へ進む。
 6. 不合格なら、指摘を feedback に渡して draft_answer と review_answer をもう1回だけ行う。
-   合格なら、その回答案を一字も変えずに返して終わる。それでも不合格なら、手順7へ進む。
+   合格なら、手順8へ進む。それでも不合格なら、手順7へ進む。
 7. 次の文だけを返して終わる：
    {ESCALATE}
+8. 合格した回答案を check_privacy に渡す。ok が true なら、回答案を一字も変えずに返して終わる。
+   false なら、手順7へ進む。
 
 ツールが 429、502、503、504 またはタイムアウトで失敗したら、同じツールを2回まで呼び直す。
 それでも失敗したら取得できなかったものとして扱う。get_order 以外のツールなら、手順7へ進む。
@@ -159,6 +161,15 @@ async def review_answer(
     return await call_step("review", body, AGENT_TIMEOUT, tool_context)
 
 
+async def check_privacy(answer: str, tool_context: ToolContext) -> dict:
+    """回答案に個人情報が含まれないかを点検する。
+
+    Args:
+        answer: 点検する回答案
+    """
+    return await call_step("check_privacy", {"answer": answer}, API_TIMEOUT, tool_context)
+
+
 VARIANTS = {
     "L": (PROCEDURE, None),
     "L-min": (GOAL, None),
@@ -176,7 +187,7 @@ def build_coordinator(variant: str = "L", model=None) -> Agent:
         model=model or build_model(retry=True),
         instruction=instruction,
         generate_content_config=config,
-        tools=[triage, get_order, search_policy, draft_answer, review_answer],
+        tools=[triage, get_order, search_policy, draft_answer, review_answer, check_privacy],
     )
 
 
