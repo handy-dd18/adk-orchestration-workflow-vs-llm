@@ -1,0 +1,21 @@
+12:30:51.769 12:31:07.200 invoke_agent coordinator in= out=
+12:30:52.279 12:30:53.296 generate_content gemini-3.5-flash-lite in=1011 out=38
+12:30:53.402 12:30:56.876 execute_tool triage in= out=
+12:30:55.025 12:30:56.384 invoke_agent triage in= out=
+12:30:55.295 12:30:56.304 generate_content gemini-3.5-flash-lite in=213 out=26
+12:30:57.004 12:30:57.675 generate_content gemini-3.5-flash-lite in=1062 out=39
+12:30:57.752 12:30:59.146 execute_tool get_order in= out=
+12:30:57.785 12:30:58.190 execute_tool search_policy in= out=
+12:30:59.243 12:30:59.244 execute_tool (merged) in= out=
+12:30:59.357 12:31:00.161 generate_content gemini-3.5-flash-lite in=1179 out=122
+12:31:00.280 12:31:01.984 execute_tool draft_answer in= out=
+12:31:00.434 12:31:01.431 invoke_agent draft in= out=
+12:31:00.435 12:31:01.314 generate_content gemini-3.5-flash-lite in=211 out=68
+12:31:02.074 12:31:03.235 generate_content gemini-3.5-flash-lite in=1361 out=190
+12:31:03.326 12:31:04.784 execute_tool review_answer in= out=
+12:31:03.536 12:31:04.338 invoke_agent review in= out=
+12:31:03.537 12:31:04.214 generate_content gemini-3.5-flash-lite in=368 out=16
+12:31:04.887 12:31:05.673 generate_content gemini-3.5-flash-lite in=1545 out=83
+12:31:05.771 12:31:06.167 execute_tool check_privacy in= out=
+12:31:06.277 12:31:07.100 generate_content gemini-3.5-flash-lite in=1635 out=68
+labels: /component, /http/client_protocol, /http/host, /http/method, /http/request/size, /http/response/size, /http/route, /http/status_code, /http/url, /http/user_agent, asgi.event.type, cloud.account.id, cloud.platform, cloud.provider, cloud.region, cloud.resource_id, faas.name, faas.version, g.co/agent, gcp.location, gcp.project_id, gcp.vertex.agent.event_id, gcp.vertex.agent.invocation_id, gen_ai.agent.description, gen_ai.agent.name, gen_ai.conversation.id, gen_ai.operation.name, gen_ai.provider.name, gen_ai.request.model, gen_ai.response.finish_reasons, gen_ai.response.model, gen_ai.tool.call.id, gen_ai.tool.definitions, gen_ai.tool.description, gen_ai.tool.name, gen_ai.tool.type, gen_ai.usage.input_tokens, gen_ai.usage.output_tokens, gen_ai.workflow.name, http.flavor, http.server_name, http.target, net.host.port, net.peer.ip, net.peer.port, run_id

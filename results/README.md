@@ -9,7 +9,10 @@
 | `pilot_*.jsonl` | 試行（各 24 件）。モック API の応答時間を足す前 |
 | `busy/` | 429 が出た回。比較には使わない |
 | `main_*.jsonl` | 本測定 |
-| `faults_*.jsonl` | 障害の注入 |
+| `faults_*.jsonl` | 障害の注入。`faults_F6_after_change3_L.jsonl` は変更3 のあとの追加分 |
+| `change1_*`、`change2_*`、`change3_*` | 変更後の回帰テスト |
+| `approval_restart_W.txt` | 承認待ちのまま再デプロイしたあとの応答（W） |
+| `observability/` | 実行履歴とトレースの抜粋 |
 
 事実の判定規則（`measure/inputs.json` の `must` と `must_not`）は、本測定のあとに一度直した。
 「承りかねます」「ご希望に添いかねます」のような断り方と、「発送後の変更はできません」という正しい補足を、
