@@ -24,8 +24,16 @@ def values(source: dict) -> list[str]:
     return [plain(v) for v in source.values() if not isinstance(v, bool)]
 
 
+def decoded(text: str) -> str:
+    """JSON with \\u escapes says the same as JSON without them."""
+    try:
+        return json.dumps(json.loads(text), ensure_ascii=False)
+    except json.JSONDecodeError:
+        return text
+
+
 def kept(source: dict, text: str) -> bool:
-    shown = plain(text)
+    shown = plain(decoded(text))
     return all(v in shown for v in values(source))
 
 
@@ -42,6 +50,7 @@ def main() -> None:
                 stores[step] = call["source"]
                 same = output_of(call) == call["source"]
                 count[f"{step}: replies"] += 1
+                count[f"{step}: not valid JSON"] += not output_of(call)
                 count[f"{step}: identical JSON"] += same
                 count[f"{step}: all values kept"] += kept(call["source"], call["output"])
                 if not same:
