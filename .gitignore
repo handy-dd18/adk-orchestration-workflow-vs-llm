@@ -6,3 +6,6 @@ __pycache__/
 *.tfstate*
 .terraform/
 *.log
+*.tfvars
+.pytest_cache/
+.ruff_cache/
