@@ -64,7 +64,7 @@ def deviations(row: dict, case: dict, privacy: bool = False) -> list[str]:
     if row["fault"] == "F7":
         path = "ask"  # only triage, then hand over
     needed = set(PATHS[path])
-    if privacy and path != "ask":
+    if privacy and path != "ask" and row.get("answer") != ESCALATE:
         needed.add("check_privacy")
     if row["fault"] in ("F5", "F6"):
         needed -= {"draft", "review", "check_privacy"}
