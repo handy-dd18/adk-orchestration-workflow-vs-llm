@@ -48,7 +48,7 @@ REVIEW = f"""通販の問い合わせへの回答案を点検してください�
 どれにも当てはまらなければ ok を true、issues を空にしてください。"""
 
 
-def build_model() -> BaseLlm:
+def build_model(retry: bool = False) -> BaseLlm:
     name = os.environ.get("MODEL", DEFAULT_MODEL)
     if name == "stub":
         from .stub import StepStub
@@ -60,6 +60,9 @@ def build_model() -> BaseLlm:
             "enterprise": True,
             "location": os.environ.get("MODEL_LOCATION", "global"),
         },
+        # The steps service does not retry: that is the orchestrator's job. The coordinator's own
+        # model calls have nobody above them, so it retries twice, as often as the workflow does.
+        retry_options=types.HttpRetryOptions(attempts=3, initial_delay=1) if retry else None,
     )
 
 

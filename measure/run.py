@@ -34,7 +34,7 @@ def gcloud(*args: str) -> str:
 def spent() -> float:
     """Model cost of every run recorded so far, from the token counts."""
     total = 0.0
-    for file in RESULTS.glob("*.jsonl"):
+    for file in RESULTS.rglob("*.jsonl"):
         for line in file.read_text(encoding="utf-8").splitlines():
             total += json.loads(line).get("usd", 0.0)
     return total

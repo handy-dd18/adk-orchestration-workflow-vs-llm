@@ -173,7 +173,7 @@ def build_coordinator(variant: str = "L", model=None) -> Agent:
     )
     return Agent(
         name="coordinator",
-        model=model or build_model(),
+        model=model or build_model(retry=True),
         instruction=instruction,
         generate_content_config=config,
         tools=[triage, get_order, search_policy, draft_answer, review_answer],
