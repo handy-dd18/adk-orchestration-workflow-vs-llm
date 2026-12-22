@@ -22,6 +22,7 @@ import httpx
 REGION = "us-central1"
 PRICE_IN, PRICE_OUT = 0.30 / 1e6, 2.50 / 1e6  # USD per token, Gemini 3.5 Flash-Lite, global
 BUDGET_USD = 15.0
+RUN_SECONDS = 180  # give up on one run after this
 RESULTS = Path("results")
 APPROVE = {"": None, "yes": True, "no": False}
 
@@ -59,10 +60,13 @@ class Client:
             self.access = {"Authorization": f"Bearer {gcloud('auth', 'print-access-token')}"}
             self.issued = time.time()
 
-    async def decide(self, execution: str, approve: bool) -> bool:
+    async def decide(self, name: str, approve: bool) -> bool:
         """Answer the approval the execution is waiting for, if there is one."""
-        reply = await self.http.get(f"{self.executions}/{execution}/callbacks", headers=self.access)
-        waiting = reply.json().get("callbacks", []) if reply.is_success else []
+        # This method takes the project number only, as in the name of the execution, not the ID.
+        url = f"https://workflowexecutions.googleapis.com/v1/{name}/callbacks"
+        reply = await self.http.get(url, headers=self.access)
+        reply.raise_for_status()
+        waiting = reply.json().get("callbacks", [])
         for callback in waiting:
             url = f"https://workflowexecutions.googleapis.com/v1/{callback['name']}"
             sent = await self.http.post(url, headers=self.access, json={"approved": approve})
@@ -76,8 +80,12 @@ class Client:
             self.executions, headers=self.access, json={"argument": argument}
         )
         response.raise_for_status()
-        execution = response.json()["name"].rsplit("/", 1)[-1]
+        name = response.json()["name"]
+        execution = name.rsplit("/", 1)[-1]
+        deadline = time.time() + RUN_SECONDS
         while True:
+            if time.time() > deadline:
+                raise TimeoutError(execution)
             await asyncio.sleep(1)
             reply = await self.http.get(f"{self.executions}/{execution}", headers=self.access)
             if reply.status_code >= 500 or reply.status_code == 429:
@@ -87,7 +95,7 @@ class Client:
             if data["state"] not in ("ACTIVE", "QUEUED"):
                 break
             if self.approve is not None and not approvals:
-                approvals += await self.decide(execution, self.approve)
+                approvals += await self.decide(name, self.approve)
         entries = await self.http.get(
             f"{self.executions}/{execution}/stepEntries",
             headers=self.access,
