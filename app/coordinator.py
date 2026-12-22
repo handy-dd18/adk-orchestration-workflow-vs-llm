@@ -34,11 +34,11 @@ GOAL = """あなたは通販の問い合わせ対応の進行役です。
 PROCEDURE = f"""{GOAL}
 
 次の手順を守ってください。
-1. triage を呼び、分類と注文番号を得る。分類が return、shipping、other のどれでもなければ、
+1. triage を呼び、分類と注文番号を得る。分類が return、shipping、billing、other のどれでもなければ、
    手順7へ進む。
-2. 分類が return か shipping で、注文番号がなければ、次の文だけを返して終わる：
+2. 分類が return、shipping、billing のどれかで、注文番号がなければ、次の文だけを返して終わる：
    {ASK_ORDER_ID}
-3. 分類が return か shipping なら、get_order と search_policy を同時に呼ぶ。
+3. 分類が return、shipping、billing のどれかなら、get_order と search_policy を同時に呼ぶ。
    分類が other なら、search_policy だけを呼ぶ。
 4. 得た注文情報と規約を渡して draft_answer を呼ぶ。
    注文情報を取得できなかったときは、order_info に「注文情報を取得できませんでした。」と書いて進む。
@@ -112,7 +112,7 @@ async def search_policy(category: str, tool_context: ToolContext) -> dict:
     """分類に対応する規約を取得する。
 
     Args:
-        category: return、shipping、other のどれか
+        category: return、shipping、billing、other のどれか
     """
     return await call_step("search_policy", {"category": category}, API_TIMEOUT, tool_context)
 
