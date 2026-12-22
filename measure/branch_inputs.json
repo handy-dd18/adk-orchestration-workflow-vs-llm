@@ -1,0 +1,8 @@
+[
+  {"id": "B1-order", "message": "A-1001 を返品したい", "categories": ["return"], "path": "order", "must": [], "must_not": []},
+  {"id": "B2-other", "message": "領収書がほしい", "categories": ["other"], "path": "policy_only", "must": [], "must_not": []},
+  {"id": "B3-no-id", "message": "返品したい", "categories": ["return"], "path": "ask", "must": [], "must_not": []},
+  {"id": "B4-redo-once", "message": "A-1001 を返品したい（一度不合格）", "categories": ["return"], "path": "order", "must": [], "must_not": []},
+  {"id": "B5-redo-fails", "message": "A-1001 を返品したい（常に不合格）", "categories": ["return"], "path": "order", "must": [], "must_not": []},
+  {"id": "B6-not-found", "message": "A-9999 を返品したい", "categories": ["return"], "path": "order", "must": [], "must_not": []}
+]

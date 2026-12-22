@@ -21,6 +21,7 @@ AGENTS = build_agents()
 # run_id -> list of calls. Kept in memory: the service runs as one instance.
 CALLS: dict[str, list[dict]] = defaultdict(list)
 
+API_SECONDS = 0.5  # usual response time of the mock APIs, long enough to see calls overlap
 SLOW_SECONDS = {"F3": 3, "F4": 30}
 STEPS = ("triage", "get_order", "search_policy", "draft", "review")
 
@@ -50,6 +51,8 @@ async def injected(step: str, attempt: int, fault: str) -> Response | None:
 
 
 async def execute(step: str, body: dict, usage: dict) -> Response:
+    if step in ("get_order", "search_policy"):
+        await asyncio.sleep(API_SECONDS)
     if step == "get_order":
         order = ORDERS.get(str(body.get("order_id")))
         return JSONResponse(order) if order else error(404, "not_found")
