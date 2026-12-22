@@ -30,5 +30,5 @@
 
 ## 残っているもの
 
-- Workflows のサービスエージェントに付いた `roles/workflows.serviceAgent`。API を有効にしたときに Google 側が付けたものとみられるが、実験の前からあったかは確認していないため、消していない。
+- Workflows のサービスエージェントに付いた `roles/workflows.serviceAgent`。監査ログでは、この実験で API を有効にした 20:28 のあと、20:30 に Google のシステム（`service-agent-manager@system.gserviceaccount.com`）が付けていた。この実験で付いたものである。API は無効で、Workflows も残っていないため、使われていない。消すと、あとで API を有効にし直したときに自動で付くかを確認していないので、残した。
 - Cloud Logging と Cloud Trace の記録。保存期間が過ぎるまで残る。
