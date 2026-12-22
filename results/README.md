@@ -5,10 +5,13 @@
 
 | ファイル | 内容 |
 | --- | --- |
-| `branch_stub_W.jsonl` | 固定応答のモデルで Workflows の分岐と障害を確認 |
+| `branch_stub_W.jsonl`、`branch_stub_H.jsonl` | 固定応答のモデルで Workflows の分岐と障害を確認。H は、全件をトレースする設定で遅くなっている |
+| `branch_stub_H_default_tracing.jsonl` | トレースの設定を戻して、H の分岐を 2 回ずつ確認 |
 | `pilot_*.jsonl` | 試行（各 24 件）。モック API の応答時間を足す前 |
 | `busy/` | 429 が出た回。比較には使わない |
-| `main_*.jsonl` | 本測定 |
+| `main_*.jsonl` | 本測定（W、L、L-min、L-t0、H） |
+| `control_W.jsonl` | H と同じ時間帯に流した W（24 件） |
+| `cleanup.md` | リソースの削除の記録 |
 | `faults_*.jsonl` | 障害の注入。`faults_F6_after_change3_L.jsonl` は変更3 のあとの追加分 |
 | `change1_*`、`change2_*`、`change3_*` | 変更後の回帰テスト |
 | `approval_restart_W.txt` | 承認待ちのまま再デプロイしたあとの応答（W） |
