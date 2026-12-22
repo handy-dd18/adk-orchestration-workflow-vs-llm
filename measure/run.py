@@ -23,6 +23,7 @@ REGION = "us-central1"
 PRICE_IN, PRICE_OUT = 0.30 / 1e6, 2.50 / 1e6  # USD per token, Gemini 3.5 Flash-Lite, global
 BUDGET_USD = 15.0
 RESULTS = Path("results")
+APPROVE = {"": None, "yes": True, "no": False}
 
 
 def gcloud(*args: str) -> str:
@@ -41,7 +42,8 @@ def spent() -> float:
 
 
 class Client:
-    def __init__(self) -> None:
+    def __init__(self, approve: bool | None = None) -> None:
+        self.approve = approve
         self.http = httpx.AsyncClient(timeout=630)
         self.steps = os.environ["STEPS_URL"]
         self.coordinator = os.environ["COORDINATOR_URL"]
@@ -57,7 +59,18 @@ class Client:
             self.access = {"Authorization": f"Bearer {gcloud('auth', 'print-access-token')}"}
             self.issued = time.time()
 
+    async def decide(self, execution: str, approve: bool) -> bool:
+        """Answer the approval the execution is waiting for, if there is one."""
+        reply = await self.http.get(f"{self.executions}/{execution}/callbacks", headers=self.access)
+        waiting = reply.json().get("callbacks", []) if reply.is_success else []
+        for callback in waiting:
+            url = f"https://workflowexecutions.googleapis.com/v1/{callback['name']}"
+            sent = await self.http.post(url, headers=self.access, json={"approved": approve})
+            sent.raise_for_status()
+        return bool(waiting)
+
     async def workflow(self, message: str, run_id: str, fault: str) -> dict:
+        approvals = 0
         argument = json.dumps({"message": message, "run_id": run_id, "fault": fault})
         response = await self.http.post(
             self.executions, headers=self.access, json={"argument": argument}
@@ -73,6 +86,8 @@ class Client:
             data = reply.json()
             if data["state"] not in ("ACTIVE", "QUEUED"):
                 break
+            if self.approve is not None and not approvals:
+                approvals += await self.decide(execution, self.approve)
         entries = await self.http.get(
             f"{self.executions}/{execution}/stepEntries",
             headers=self.access,
@@ -89,6 +104,7 @@ class Client:
             "failure": None if data["state"] == "SUCCEEDED" else data["state"],
             "seconds": float(data["duration"].rstrip("s")),
             "execution": execution,
+            "approvals": approvals,
             "workflow_steps": entries.json().get("totalSize") if entries.is_success else None,
         }
 
@@ -100,7 +116,24 @@ class Client:
         )
         if response.is_error:
             return {"answer": "", "failure": f"http {response.status_code}", "seconds": None}
-        return response.json()
+        result = response.json()
+        result["approvals"] = 0
+        while result.get("approval_id") and self.approve is not None:
+            response = await self.http.post(
+                f"{self.coordinator}/approvals",
+                headers=self.identity,
+                json={
+                    "run_id": run_id,
+                    "approval_id": result["approval_id"],
+                    "approved": self.approve,
+                },
+            )
+            response.raise_for_status()
+            after = response.json()
+            for key in ("seconds", "llm_calls", "input_tokens", "output_tokens"):
+                after[key] += result[key]
+            result = {**after, "approvals": result["approvals"] + 1}
+        return result
 
     async def run(self, case: dict, mode: str, fault: str, i: int) -> dict:
         self.refresh()
@@ -140,6 +173,7 @@ async def main() -> None:
     parser.add_argument("--cases", default="", help="comma separated; all when empty")
     parser.add_argument("--concurrency", type=int, default=6)
     parser.add_argument("--inputs", default="measure/inputs.json")
+    parser.add_argument("--approve", default="", choices=list(APPROVE))
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -147,7 +181,7 @@ async def main() -> None:
     wanted = set(args.cases.split(",")) if args.cases else {c["id"] for c in cases}
     jobs = [(c, i) for i in range(args.repeat) for c in cases if c["id"] in wanted]
     base, new = spent(), 0.0
-    client, gate = Client(), asyncio.Semaphore(args.concurrency)
+    client, gate = Client(APPROVE[args.approve]), asyncio.Semaphore(args.concurrency)
     client.refresh()
     out = Path(args.out)
 

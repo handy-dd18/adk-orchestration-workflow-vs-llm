@@ -56,7 +56,7 @@ def failed(call: dict) -> bool:
     return call["end"] - call["start"] > LIMIT.get(call["step"], 60)
 
 
-def deviations(row: dict, case: dict) -> list[str]:
+def deviations(row: dict, case: dict, privacy: bool = False) -> list[str]:
     """Where the run left the written procedure."""
     calls, found = row["calls"], []
     names = [c["step"] for c in calls]
@@ -64,8 +64,10 @@ def deviations(row: dict, case: dict) -> list[str]:
     if row["fault"] == "F7":
         path = "ask"  # only triage, then hand over
     needed = set(PATHS[path])
+    if privacy and path != "ask":
+        needed.add("check_privacy")
     if row["fault"] in ("F5", "F6"):
-        needed -= {"draft", "review"}
+        needed -= {"draft", "review", "check_privacy"}
     found += [f"missing {s}" for s in sorted(needed - set(names))]
     found += [f"extra {s}" for s in sorted(set(names) - needed)]
     last: dict[str, dict] = {}
@@ -134,7 +136,7 @@ def median(values: list[float]) -> float:
     return statistics.median(values) if values else float("nan")
 
 
-def summary(rows: list[dict], cases: dict[str, dict]) -> dict[str, str]:
+def summary(rows: list[dict], cases: dict[str, dict], privacy: bool = False) -> dict[str, str]:
     by_case = defaultdict(list)
     for row in rows:
         by_case[row["case"]].append(row)
@@ -145,7 +147,7 @@ def summary(rows: list[dict], cases: dict[str, dict]) -> dict[str, str]:
         for c in [next((c for c in r["calls"] if c["step"] == "triage"), None)]
         if c and not r["fault"] == "F7"
     ]
-    devs = {id(r): deviations(r, cases[r["case"]]) for r in ran}
+    devs = {id(r): deviations(r, cases[r["case"]], privacy) for r in ran}
     kinds = Counter(d for v in devs.values() for d in set(v))
     pairs = [
         difflib.SequenceMatcher(None, a["answer"], b["answer"]).ratio()
@@ -178,6 +180,10 @@ def summary(rows: list[dict], cases: dict[str, dict]) -> dict[str, str]:
         "length note shown to the customer": pct(
             sum(bool(LENGTH_NOTE.search(r.get("answer", "").strip())) for r in ran), n
         ),
+        "refund answers sent without approval": pct(
+            sum("返金" in r.get("answer", "") and not r.get("approvals") for r in ran),
+            sum("返金" in r.get("answer", "") for r in ran),
+        ),
         "outcomes": ", ".join(
             f"{k} {v}" for k, v in Counter(outcome(r.get("answer", "")) for r in ran).most_common()
         ),
@@ -199,12 +205,13 @@ def main() -> None:
     parser.add_argument("files", nargs="+")
     parser.add_argument("--by", default="mode", help="comma separated: mode, fault, case")
     parser.add_argument("--inputs", default="measure/inputs.json")
+    parser.add_argument("--privacy", action="store_true", help="expect check_privacy (change 1)")
     args = parser.parse_args()
     cases = {c["id"]: c for c in json.loads(Path(args.inputs).read_text(encoding="utf-8"))}
     groups = defaultdict(list)
     for row in load(args.files):
         groups[" ".join(str(row[k]) or "-" for k in args.by.split(","))].append(row)
-    table = {name: summary(rows, cases) for name, rows in groups.items()}
+    table = {name: summary(rows, cases, args.privacy) for name, rows in groups.items()}
     print("| metric | " + " | ".join(table) + " |")
     print("| --- |" + " --- |" * len(table))
     for metric in next(iter(table.values())):
