@@ -16,9 +16,16 @@ dependencies = [
 ]
 
 [dependency-groups]
+# The managed A2A agents. Pinned, because the same list is installed in the runtime.
+agent-runtime = [
+  "google-cloud-aiplatform[agent_engines]==2.11.0",
+  "a2a-sdk[http-server]==1.4.0",
+  "google-cloud-storage>=3",
+]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
 
 [tool.uv]
+default-groups = ["dev", "agent-runtime"]
 package = false
 prerelease = "allow"
 

@@ -1,0 +1,1 @@
+{"run_id": "7275b2ec11a9", "case": "X2", "mode": "W", "fault": "", "repeat": 0, "tag": "", "started_at": 1797947869.292, "wall_seconds": 3.116, "answer": "ご注文番号を確認できませんでした。お手数ですが、注文番号（例：A-1001）をお知らせください。", "outcome": "ask_order_id", "reason": null, "failure": null, "seconds": 1.116380297, "execution": "cb82a295-a36e-4387-b04d-190b362e68d1", "workflow_steps": 46}

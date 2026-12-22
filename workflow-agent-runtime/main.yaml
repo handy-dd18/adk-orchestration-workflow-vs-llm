@@ -1,0 +1,249 @@
+# Orchestration W: calls the role agents on Agent Runtime over A2A. Same flow as workflow/main.yaml
+# had in the main runs of the Cloud Run version.
+main:
+  params: [args]
+  steps:
+    - init:
+        assign:
+          - ctx:
+              run_id: ${args.run_id}
+              fault: ${default(map.get(args, "fault"), "")}
+              first_wait: ${default(map.get(args, "first_wait"), 1)} # seconds before the first retry
+          - order_info: ""
+          - policy_text: ""
+          - feedback: ""
+          - round: 0
+          - ask_order_id: "ご注文番号を確認できませんでした。お手数ですが、注文番号（例：A-1001）をお知らせください。"
+          - escalate: "担当者が内容を確認し、あらためてご連絡します。"
+    - handle:
+        try:
+          steps:
+            - triage:
+                call: call_role
+                args: {ctx: "${ctx}", role: triage, timeout: 60, body: {message: "${args.message}"}}
+                result: triaged_text
+            - parse_triage:
+                assign:
+                  - triaged: ${json.decode(triaged_text)}
+            - choose_branch:
+                switch:
+                  - condition: ${triaged.category == "other"}
+                    next: policy_only
+                  - condition: ${not(triaged.category in ["return", "shipping"])}
+                    raise: ${"unknown category " + triaged.category}
+                  - condition: ${map.get(triaged, "order_id") == null}
+                    return: {outcome: ask_order_id, answer: "${ask_order_id}"}
+            - order_and_policy:
+                parallel:
+                  shared: [order_info, policy_text]
+                  branches:
+                    - order:
+                        steps:
+                          - get_order:
+                              call: order_or_note
+                              args: {ctx: "${ctx}", order_id: "${triaged.order_id}"}
+                              result: order_info
+                    - policy:
+                        steps:
+                          - get_policy:
+                              call: policy_as_text
+                              args: {ctx: "${ctx}", category: "${triaged.category}"}
+                              result: policy_text
+                next: draft
+            - policy_only:
+                call: policy_as_text
+                args: {ctx: "${ctx}", category: other}
+                result: policy_text
+            - draft:
+                call: call_role
+                args:
+                  ctx: ${ctx}
+                  role: draft
+                  timeout: 60
+                  body:
+                    message: ${args.message}
+                    order_info: ${order_info}
+                    policy_text: ${policy_text}
+                    feedback: ${feedback}
+                result: drafted
+            - review:
+                call: call_role
+                args:
+                  ctx: ${ctx}
+                  role: review
+                  timeout: 60
+                  body:
+                    message: ${args.message}
+                    answer: ${drafted}
+                    order_info: ${order_info}
+                    policy_text: ${policy_text}
+                result: reviewed_text
+            - parse_review:
+                assign:
+                  - reviewed: ${json.decode(reviewed_text)}
+            - check_review:
+                switch:
+                  - condition: ${reviewed.ok}
+                    return: {outcome: answered, answer: "${drafted}"}
+                  - condition: ${round >= 1}
+                    return: {outcome: escalated, answer: "${escalate}", reason: review_failed}
+            - prepare_redraft:
+                assign:
+                  - round: ${round + 1}
+                  - feedback: ${json.encode_to_string(map.get(reviewed, "issues"))}
+                next: draft
+        except:
+          as: e
+          steps:
+            - log_failure:
+                call: sys.log
+                args:
+                  severity: ERROR
+                  json: {run_id: "${args.run_id}", error: "${e}"}
+            - hand_over:
+                return: {outcome: escalated, answer: "${escalate}", reason: "${e}"}
+
+# One A2A message to one role. Returns the text of the reply.
+call_role:
+  params: [ctx, role, timeout, body]
+  steps:
+    - with_retry:
+        try:
+          call: send
+          args: {ctx: "${ctx}", role: "${role}", timeout: "${timeout}", body: "${body}"}
+          result: reply
+        retry:
+          predicate: ${retryable}
+          max_retries: 2
+          backoff:
+            initial_delay: ${ctx.first_wait}
+            max_delay: ${ctx.first_wait * 4}
+            multiplier: 2
+    - done:
+        return: ${reply}
+
+send:
+  params: [ctx, role, timeout, body]
+  steps:
+    - post:
+        try:
+          call: http.post
+          args:
+            url: ${sys.get_env(text.to_upper(role) + "_URL") + "/message:send"}
+            auth: {type: OAuth2}
+            headers: {A2A-Version: "1.0"}
+            timeout: ${timeout}
+            body:
+              message:
+                messageId: ${uuid.generate()}
+                role: ROLE_USER
+                parts:
+                  - text: ${json.encode_to_string(body)}
+              metadata: {run_id: "${ctx.run_id}", fault: "${ctx.fault}"}
+          result: response
+        except:
+          as: e
+          steps:
+            - log_http_failure:
+                call: sys.log
+                args:
+                  severity: WARNING
+                  json:
+                    message: call_failed
+                    run_id: ${ctx.run_id}
+                    role: ${role}
+                    code: ${default(map.get(e, "code"), 0)}
+                    tags: ${default(map.get(e, "tags"), [])}
+            - pass_on:
+                raise: ${e}
+    # A failure inside the agent arrives as HTTP 200 with a failed task.
+    - check_state:
+        switch:
+          - condition: ${response.body.task.status.state != "TASK_STATE_COMPLETED"}
+            steps:
+              - log_failed_task:
+                  call: sys.log
+                  args:
+                    severity: WARNING
+                    json:
+                      message: call_failed
+                      run_id: ${ctx.run_id}
+                      role: ${role}
+                      code: 503
+                      tags: ["${response.body.task.status.state}"]
+              - fail:
+                  raise:
+                    code: 503
+                    message: ${role + " " + response.body.task.status.state}
+                    tags: ["TaskFailed"]
+    - collect_text:
+        assign:
+          - reply: ""
+          - artifacts: ${default(map.get(response.body.task, "artifacts"), [])}
+    - each_artifact:
+        for:
+          value: artifact
+          in: ${artifacts}
+          steps:
+            - each_part:
+                for:
+                  value: part
+                  in: ${default(map.get(artifact, "parts"), [])}
+                  steps:
+                    - append:
+                        assign:
+                          - reply: ${reply + default(map.get(part, "text"), "")}
+    - done:
+        return: ${reply}
+
+retryable:
+  params: [e]
+  steps:
+    - decide:
+        switch:
+          - condition: ${default(map.get(e, "code"), 0) in [429, 502, 503, 504]}
+            return: true
+          - condition: ${"TimeoutError" in default(map.get(e, "tags"), [])}
+            return: true
+          - condition: ${"ConnectionError" in default(map.get(e, "tags"), [])}
+            return: true
+    - otherwise:
+        return: false
+
+# A missing order does not stop the flow: the draft says that it could not be checked.
+order_or_note:
+  params: [ctx, order_id]
+  steps:
+    - fetch:
+        try:
+          call: call_role
+          args: {ctx: "${ctx}", role: order, timeout: 20, body: {order_id: "${order_id}"}}
+          result: order
+        except:
+          as: e
+          steps:
+            - unavailable:
+                return: "注文情報を取得できませんでした。"
+    - not_found:
+        switch:
+          - condition: ${text.match_regex(order, "\"not_found\"")}
+            return: "該当する注文が見つかりませんでした。"
+    - done:
+        return: ${order}
+
+policy_as_text:
+  params: [ctx, category]
+  steps:
+    - fetch:
+        call: call_role
+        args: {ctx: "${ctx}", role: policy, timeout: 20, body: {category: "${category}"}}
+        result: policy_text
+    - parse:
+        assign:
+          - policy: ${json.decode(policy_text)}
+    - check_shape:
+        switch:
+          - condition: ${get_type(policy) == "map" and "articles" in policy}
+            return: ${json.encode_to_string(policy.articles)}
+    - malformed:
+        raise: "malformed policy response"
