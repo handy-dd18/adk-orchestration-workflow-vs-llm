@@ -1,4 +1,4 @@
-"""Prompts of the role agents. Triage is the three-way version the Cloud Run runs started from."""
+"""Prompts of the role agents. Triage has the four categories of change 2."""
 
 from __future__ import annotations
 
@@ -8,14 +8,15 @@ from pydantic import BaseModel
 
 
 class Triage(BaseModel):
-    category: Literal["return", "shipping", "other"]
+    category: Literal["return", "shipping", "billing", "other"]
     order_id: str | None = None
 
 
 TRIAGE = """通販の問い合わせを分類し、注文番号を取り出してください。
 - return：返品、交換、返金の相談
 - shipping：配送状況、お届け先、配達日時の相談
-- other：上のどちらでもないもの
+- billing：請求額、二重請求など、特定の注文の請求の相談
+- other：上のどれでもないもの
 注文番号は「A-」と4桁の数字です。書かれていなければ null にしてください。"""
 
 # The two below have no counterpart in the Cloud Run version, where a plain API did this work.
