@@ -18,7 +18,7 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
 class Triage(BaseModel):
-    category: Literal["return", "shipping", "other"]
+    category: Literal["return", "shipping", "billing", "other"]
     order_id: str | None = None
 
 
@@ -30,7 +30,8 @@ class Review(BaseModel):
 TRIAGE = """通販の問い合わせを分類し、注文番号を取り出してください。
 - return：返品、交換、返金の相談
 - shipping：配送状況、お届け先、配達日時の相談
-- other：上のどちらでもないもの
+- billing：請求額、二重請求など、特定の注文の請求の相談
+- other：上のどれでもないもの
 注文番号は「A-」と4桁の数字です。書かれていなければ null にしてください。"""
 
 DRAFT = f"""通販の問い合わせへの回答案を日本語で書いてください。今日は {TODAY} です。
