@@ -264,6 +264,7 @@ async def resume(decision: Decision, agent: Agent | None = None) -> dict:
 
 async def advance(run_id: str, variant: str, agent: Agent, part: types.Part) -> dict:
     """Run the agent until it answers or stops for an approval."""
+    trace_id = telemetry.tag_run(run_id)
     runner = Runner(agent=agent, app_name="coordinator", session_service=SESSIONS)
     usage, answer, failure, approval_id = new_usage(), "", None, None
     started = time.time()
@@ -303,6 +304,7 @@ async def advance(run_id: str, variant: str, agent: Agent, part: types.Part) -> 
                 "message": "inquiry",
                 "run_id": run_id,
                 "variant": variant,
+                "trace_id": trace_id,
                 **log,
             }
         ),
