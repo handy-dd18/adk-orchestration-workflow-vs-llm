@@ -76,7 +76,7 @@ main:
             - check_review:
                 switch:
                   - condition: ${reviewed.ok}
-                    return: {outcome: answered, answer: "${drafted.answer}"}
+                    next: check_privacy
                   - condition: ${round >= 1}
                     return: {outcome: escalated, answer: "${escalate}", reason: review_failed}
             - prepare_redraft:
@@ -84,6 +84,15 @@ main:
                   - round: ${round + 1}
                   - feedback: ${json.encode_to_string(reviewed.issues)}
                 next: draft
+            - check_privacy:
+                call: call_step
+                args: {ctx: "${ctx}", step: check_privacy, timeout: 10, body: {answer: "${drafted.answer}"}}
+                result: privacy
+            - finish:
+                switch:
+                  - condition: ${privacy.ok}
+                    return: {outcome: answered, answer: "${drafted.answer}"}
+                return: {outcome: escalated, answer: "${escalate}", reason: privacy}
         except:
           as: e
           steps:
