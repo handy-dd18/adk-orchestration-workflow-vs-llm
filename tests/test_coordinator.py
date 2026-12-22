@@ -70,3 +70,19 @@ async def test_endless_tool_calls_stop_at_the_limit():
     result, calls, _ = await run([[("get_order", {"order_id": "A-1001"})]], "c4")
     assert result["failure"] == "llm_call_limit"
     assert len(calls) == coordinator.MAX_LLM_CALLS
+
+
+@pytest.mark.parametrize("approved", [True, False])
+async def test_refund_answer_waits_for_a_decision(approved):
+    turns = [[("request_approval", {"answer": "返金します"})], "終わり"]
+    result, _, seen = await run(turns, f"a-{approved}")
+    assert result["approval_id"]
+    assert len(seen) == 1
+    agent = coordinator.build_coordinator("L", Script(model="script", turns=turns[1:], seen=[]))
+    decision = coordinator.Decision(
+        run_id=f"a-{approved}", approval_id=result["approval_id"], approved=approved
+    )
+    result = await coordinator.resume(decision, agent)
+    assert result["answer"] == "終わり"
+    reply = agent.model.seen[-1].parts[0].function_response.response
+    assert ("error" in reply) is not approved

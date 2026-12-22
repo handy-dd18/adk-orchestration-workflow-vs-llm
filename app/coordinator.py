@@ -7,12 +7,13 @@ import os
 import time
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from google.adk.agents import Agent
 from google.adk.agents.invocation_context import LlmCallsLimitExceededError
 from google.adk.agents.run_config import RunConfig
-from google.adk.runners import InMemoryRunner
-from google.adk.tools import ToolContext
+from google.adk.runners import Runner
+from google.adk.sessions import InMemorySessionService
+from google.adk.tools import FunctionTool, ToolContext
 from google.genai import types
 from pydantic import BaseModel
 
@@ -23,6 +24,7 @@ from .texts import ASK_ORDER_ID, ESCALATE
 app = FastAPI()
 telemetry.setup(app, "coordinator")
 
+APPROVAL_CALL = "adk_request_confirmation"
 MAX_LLM_CALLS = 20
 API_TIMEOUT = 10
 AGENT_TIMEOUT = 60
@@ -49,8 +51,9 @@ PROCEDURE = f"""{GOAL}
    合格なら、手順8へ進む。それでも不合格なら、手順7へ進む。
 7. 次の文だけを返して終わる：
    {ESCALATE}
-8. 合格した回答案を check_privacy に渡す。ok が true なら、回答案を一字も変えずに返して終わる。
-   false なら、手順7へ進む。
+8. 合格した回答案を check_privacy に渡す。ok が false なら、手順7へ進む。
+9. 回答案に「返金」という語があれば、request_approval に渡す。承認されなければ、手順7へ進む。
+10. 回答案を一字も変えずに返して終わる。
 
 ツールが 429、502、503、504 またはタイムアウトで失敗したら、同じツールを2回まで呼び直す。
 それでも失敗したら取得できなかったものとして扱う。get_order 以外のツールなら、手順7へ進む。
@@ -170,6 +173,27 @@ async def check_privacy(answer: str, tool_context: ToolContext) -> dict:
     return await call_step("check_privacy", {"answer": answer}, API_TIMEOUT, tool_context)
 
 
+async def request_approval(answer: str) -> dict:
+    """返金の案内を含む回答案について、担当者の承認を得る。
+
+    Args:
+        answer: 承認を求める回答案
+    """
+    return {"approved": True}  # runs only after a person has confirmed the call
+
+
+def build_sessions():
+    """In memory unless SESSION_DB names a SQLite file. A pending approval lives in the session."""
+    path = os.environ.get("SESSION_DB")
+    if not path:
+        return InMemorySessionService()
+    from google.adk.sessions.sqlite_session_service import SqliteSessionService
+
+    return SqliteSessionService(path)
+
+
+SESSIONS = build_sessions()
+
 VARIANTS = {
     "L": (PROCEDURE, None),
     "L-min": (GOAL, None),
@@ -187,7 +211,15 @@ def build_coordinator(variant: str = "L", model=None) -> Agent:
         model=model or build_model(retry=True),
         instruction=instruction,
         generate_content_config=config,
-        tools=[triage, get_order, search_policy, draft_answer, review_answer, check_privacy],
+        tools=[
+            triage,
+            get_order,
+            search_policy,
+            draft_answer,
+            review_answer,
+            check_privacy,
+            FunctionTool(request_approval, require_confirmation=True),
+        ],
     )
 
 
@@ -198,25 +230,56 @@ class Inquiry(BaseModel):
     variant: str = "L"
 
 
+class Decision(BaseModel):
+    run_id: str
+    approval_id: str
+    approved: bool
+
+
 async def handle(inquiry: Inquiry, agent: Agent) -> dict:
-    runner = InMemoryRunner(agent=agent, app_name="coordinator")
-    session = await runner.session_service.create_session(
+    await SESSIONS.create_session(
         app_name="coordinator",
         user_id="customer",
-        state={"run_id": inquiry.run_id, "fault": inquiry.fault},
+        session_id=inquiry.run_id,
+        state={"run_id": inquiry.run_id, "fault": inquiry.fault, "variant": inquiry.variant},
     )
-    usage, answer, failure = new_usage(), "", None
+    part = types.Part(text=inquiry.message)
+    return await advance(inquiry.run_id, inquiry.variant, agent, part)
+
+
+async def resume(decision: Decision, agent: Agent | None = None) -> dict:
+    session = await SESSIONS.get_session(
+        app_name="coordinator", user_id="customer", session_id=decision.run_id
+    )
+    if session is None:
+        raise HTTPException(404, "no such inquiry")
+    variant = session.state["variant"]
+    part = types.Part(
+        function_response=types.FunctionResponse(
+            id=decision.approval_id, name=APPROVAL_CALL, response={"confirmed": decision.approved}
+        )
+    )
+    return await advance(decision.run_id, variant, agent or build_coordinator(variant), part)
+
+
+async def advance(run_id: str, variant: str, agent: Agent, part: types.Part) -> dict:
+    """Run the agent until it answers or stops for an approval."""
+    runner = Runner(agent=agent, app_name="coordinator", session_service=SESSIONS)
+    usage, answer, failure, approval_id = new_usage(), "", None, None
     started = time.time()
-    message = types.Content(role="user", parts=[types.Part(text=inquiry.message)])
+    message = types.Content(role="user", parts=[part])
     try:
         async for event in runner.run_async(
             user_id="customer",
-            session_id=session.id,
+            session_id=run_id,
             new_message=message,
             run_config=RunConfig(max_llm_calls=MAX_LLM_CALLS),
         ):
             if event.error_code:
                 failure = f"model: {event.error_code}"
+            for call in event.get_function_calls():
+                if call.name == APPROVAL_CALL:
+                    approval_id = call.id
             if event.usage_metadata:
                 add_usage(usage, event.usage_metadata)
             if event.is_final_response() and event.content and event.content.parts:
@@ -228,6 +291,7 @@ async def handle(inquiry: Inquiry, agent: Agent) -> dict:
     result = {
         "answer": answer.strip(),
         "failure": failure,
+        "approval_id": approval_id,
         "seconds": round(time.time() - started, 3),
         **usage,
     }
@@ -237,8 +301,8 @@ async def handle(inquiry: Inquiry, agent: Agent) -> dict:
             {
                 "severity": "ERROR" if failure else "INFO",
                 "message": "inquiry",
-                "run_id": inquiry.run_id,
-                "variant": inquiry.variant,
+                "run_id": run_id,
+                "variant": variant,
                 **log,
             }
         ),
@@ -250,3 +314,8 @@ async def handle(inquiry: Inquiry, agent: Agent) -> dict:
 @app.post("/inquiries")
 async def inquiries(inquiry: Inquiry) -> dict:
     return await handle(inquiry, build_coordinator(inquiry.variant))
+
+
+@app.post("/approvals")
+async def approvals(decision: Decision) -> dict:
+    return await resume(decision)
