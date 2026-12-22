@@ -16,7 +16,7 @@
    ```
 
    `workflows` と `workflowexecutions` は互いに依存していて、どちらを先にしても「もう一方が依存している」という理由で断られた。2 つを並べて指定しても、1 つずつ処理されるので同じ結果になる。ここでいったん止めた。
-6. 依存先がこの 2 つの間だけであることを確かめたうえで、この検証の管理役が、Service Usage の API で `workflows` に `disableDependentServices`（依存する API も無効にする指定）を付けて無効にした。`workflowexecutions` も一緒に無効になった。
+6. 依存先がこの 2 つの間だけであることを確かめたうえで、Service Usage の API で `workflows` に `disableDependentServices`（依存する API も無効にする指定）を付けて無効にした。`workflowexecutions` も一緒に無効になった。
 7. 有効な API の一覧を取り直し、減ったのがこの 2 つだけであることを確かめた。
 
 ## 確認の結果
