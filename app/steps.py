@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections import defaultdict
 
@@ -23,7 +24,8 @@ CALLS: dict[str, list[dict]] = defaultdict(list)
 
 API_SECONDS = 0.5  # usual response time of the mock APIs, long enough to see calls overlap
 SLOW_SECONDS = {"F3": 3, "F4": 30}
-STEPS = ("triage", "get_order", "search_policy", "draft", "review")
+STEPS = ("triage", "get_order", "search_policy", "draft", "review", "check_privacy")
+PRIVATE = re.compile(r"[\w.+-]+@[\w-]+\.\w+|0\d{1,4}-?\d{1,4}-?\d{3,4}")  # mail or phone
 
 
 def error(status: int, code: str) -> JSONResponse:
@@ -59,6 +61,9 @@ async def execute(step: str, body: dict, usage: dict) -> Response:
     if step == "search_policy":
         articles = POLICIES.get(str(body.get("category")))
         return JSONResponse({"articles": articles}) if articles else error(400, "bad_category")
+    if step == "check_privacy":
+        found = PRIVATE.findall(str(body.get("answer")))
+        return JSONResponse({"ok": not found, "found": len(found)})
     try:
         output, used = await run_step(AGENTS[step], step, body)
     except Exception as exc:  # the caller sees a retryable status, the log keeps the cause

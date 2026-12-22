@@ -58,3 +58,9 @@ def test_faults_do_not_touch_other_steps():
 
 def test_review_rejects_an_empty_answer():
     assert post("review", {"message": "x", "answer": ""}, "t4").json()["ok"] is False
+
+
+def test_check_privacy_finds_contact_details():
+    assert post("check_privacy", {"answer": "3日以内に返送してください"}, "p1").json()["ok"]
+    found = post("check_privacy", {"answer": "090-0000-0000 へお電話ください"}, "p2").json()
+    assert found == {"ok": False, "found": 1}
