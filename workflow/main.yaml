@@ -92,7 +92,8 @@ main:
                 switch:
                   - condition: ${privacy.ok}
                     return: {outcome: answered, answer: "${drafted.answer}"}
-                return: {outcome: escalated, answer: "${escalate}", reason: privacy}
+                  - condition: true
+                    return: {outcome: escalated, answer: "${escalate}", reason: privacy}
         except:
           as: e
           steps:
