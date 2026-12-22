@@ -527,4 +527,4 @@ L の承認待ちは、最初の設定では再開できなかった。Agent Run
 
 ### リソースの状態
 
-2026-12-23 の時点では、Agent Runtime 6 つ、Workflows 1 つ、SA、バケットなどを残している。実行中の Workflows はない。最小インスタンスは 0 なので、呼び出しがない間の Agent Runtime の課金はない見込みである。削除と API 2 つの無効化は、確認を受けてから行う。手順は設計の 8 章にある。
+2026-12-23 に、Agent Runtime 6 つ、Workflows、SA、カスタムロール、バケットなど、`exp2ar-` の資源をすべて削除した。API の `workflows` と `workflowexecutions` は有効なまま残っている。互いに依存していて、依存する API も無効にする指定（`--force`）なしでは無効にできなかった。確認の結果は [cleanup.md](results-agent-runtime/cleanup.md) にある。
