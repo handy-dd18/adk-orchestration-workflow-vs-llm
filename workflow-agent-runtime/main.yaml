@@ -29,7 +29,7 @@ main:
                 switch:
                   - condition: ${triaged.category == "other"}
                     next: policy_only
-                  - condition: ${not(triaged.category in ["return", "shipping"])}
+                  - condition: ${not(triaged.category in ["return", "shipping", "billing"])}
                     raise: ${"unknown category " + triaged.category}
                   - condition: ${map.get(triaged, "order_id") == null}
                     return: {outcome: ask_order_id, answer: "${ask_order_id}"}
