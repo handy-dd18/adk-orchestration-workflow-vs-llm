@@ -171,7 +171,7 @@ SA の名前は `exp2ar-` で始める。
 
 トレースは、過去の検証で既定では 1 本につながらず、`opentelemetry-instrumentation-httpx` を足すとつながった。今回は最初から入れる。Workflows から始まるトレースがつながるかは未確認である。
 
-結果は `results-agent-runtime/` に置く。報告は `REPORT-agent-runtime.md` に分け、Cloud Run 版との対照表を付ける。既存の `REPORT.md` には、リンクだけを足す。
+結果は `results-agent-runtime/` に置く。報告は、既存の `REPORT.md` に章を足し、Cloud Run 版との対照表を付ける（当初は別ファイルの予定だった）。
 
 ## 7. 費用
 
