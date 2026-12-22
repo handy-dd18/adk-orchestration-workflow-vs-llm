@@ -90,10 +90,24 @@ main:
                 result: privacy
             - finish:
                 switch:
-                  - condition: ${privacy.ok}
+                  - condition: ${not(privacy.ok)}
+                    return: {outcome: escalated, answer: "${escalate}", reason: privacy}
+                  - condition: ${not(text.match_regex(drafted.answer, "返金"))}
+                    return: {outcome: answered, answer: "${drafted.answer}"}
+            - open_approval:
+                call: events.create_callback_endpoint
+                args: {http_callback_method: POST}
+                result: approval
+            - wait_for_approval:
+                call: events.await_callback
+                args: {callback: "${approval}", timeout: 86400}
+                result: decision
+            - apply_decision:
+                switch:
+                  - condition: ${decision.http_request.body.approved}
                     return: {outcome: answered, answer: "${drafted.answer}"}
                   - condition: true
-                    return: {outcome: escalated, answer: "${escalate}", reason: privacy}
+                    return: {outcome: escalated, answer: "${escalate}", reason: rejected}
         except:
           as: e
           steps:
