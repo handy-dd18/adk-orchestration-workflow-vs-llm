@@ -69,6 +69,9 @@ def url(resource: str) -> str:
 def config(role: str, names: dict[str, str]) -> dict:
     outputs = infra()
     env = {
+        # Four processes by default, each with its own memory: a paused task was then found by one
+        # request in about four. The tasks, sessions and attempt counts here live in memory.
+        "NUM_WORKERS": "1",
         "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY": "true",
         "MODEL": os.environ.get("MODEL", "gemini-3.5-flash-lite"),
         "ROLE_REVISION": os.environ.get("ROLE_REVISION", "base"),

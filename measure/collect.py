@@ -46,6 +46,50 @@ def read_logs(start: float, end: float) -> list[dict]:
     return lines
 
 
+STEP = {"order": "get_order", "policy": "search_policy"}
+DATA_TIMEOUT = 20
+
+
+def parsed(text: str | None) -> dict:
+    try:
+        value = json.loads(text or "")
+    except json.JSONDecodeError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def as_step(call: dict) -> dict:
+    """A role call in the shape measure.analyze knows from the Cloud Run version."""
+    role, output = call["role"], call.get("output", "")
+    shown = {
+        **{k: v for k, v in call.items() if k not in ("role", "message", "logged_at", "run_id")},
+        "step": STEP.get(role, role),
+        "status": 200 if call["state"] == "completed" else 503,
+        "input": parsed(call.get("input")),
+        "output": json.dumps({"answer": output.strip()}, ensure_ascii=False)
+        if role == "draft"
+        else output,
+    }
+    if role in STEP:
+        shown["limit"] = DATA_TIMEOUT
+    return shown
+
+
+def unreached(failure: dict) -> dict:
+    """An attempt refused before the agent (429, 403). The agent has no log line for it."""
+    at = failure.get("start") or datetime.fromisoformat(failure["logged_at"]).timestamp()
+    role = failure["role"]
+    return {
+        "step": STEP.get(role, role),
+        "status": failure["code"],
+        "start": at,
+        "end": failure.get("end") or at,
+        "input": {},
+        "output": "",
+        "reached": False,
+    }
+
+
 def join(row: dict, lines: list[dict]) -> dict:
     calls = sorted((x for x in lines if x["message"] == "role_call"), key=lambda x: x["start"])
     own = [c for c in calls if c["role"] == "orchestrator"]
@@ -60,6 +104,13 @@ def join(row: dict, lines: list[dict]) -> dict:
         failed.sort(key=lambda x: x["logged_at"])
     else:
         failed = [s for c in own for s in c.get("sent", []) if s["status"] == "error"]
+    refused = [
+        unreached(f)
+        for f in failed
+        if (f.get("code") or 0) >= 400
+        and not str(f.get("error") or f.get("tags")).count("TASK_STATE")
+    ]
+    seen = sorted([as_step(c) for c in roles] + refused, key=lambda x: x["start"])
     total = {
         k: int(sum(c.get(k) or 0 for c in calls))
         for k in ("llm_calls", "input_tokens", "output_tokens")
@@ -70,8 +121,15 @@ def join(row: dict, lines: list[dict]) -> dict:
         "usd": total["input_tokens"] * PRICE_IN + total["output_tokens"] * PRICE_OUT,
         "agent_seconds": round(sum(c["end"] - c["start"] for c in calls), 3),
         "failed_attempts": failed,
-        "orchestrator": own,
-        "calls": roles,
+        "refused_429": sum(c["status"] == 429 for c in refused),
+        "orchestrator": {
+            "llm_calls": sum(c["llm_calls"] for c in own),
+            "input_tokens": sum(c["input_tokens"] for c in own),
+            "output_tokens": sum(c["output_tokens"] for c in own),
+            "sent": [s for c in own for s in c.get("sent", [])],
+        },
+        "seconds": row.get("seconds") or row["wall_seconds"],
+        "calls": seen,
     }
 
 

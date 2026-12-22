@@ -63,9 +63,9 @@ def output_of(call: dict) -> dict:
 
 
 def failed(call: dict) -> bool:
-    if call["end"] is None or (call["status"] or 0) >= 429:
+    if call["end"] is None or (call["status"] or 0) >= 429 or call["status"] in (401, 403):
         return True
-    return call["end"] - call["start"] > LIMIT.get(call["step"], 60)
+    return call["end"] - call["start"] > call.get("limit", LIMIT.get(call["step"], 60))
 
 
 def deviations(row: dict, case: dict, privacy: bool = False) -> list[str]:
