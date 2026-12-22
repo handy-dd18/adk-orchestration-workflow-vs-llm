@@ -4,7 +4,11 @@ from app.texts import ESCALATE
 from measure.analyze import deviations, parallel, trace
 
 CASE = {"id": "R1", "path": "order", "categories": ["return"], "must": [], "must_not": []}
-OUTPUTS = {"draft": {"answer": "案"}, "review": {"ok": True, "issues": []}}
+OUTPUTS = {
+    "search_policy": {"articles": [{"id": "R1", "text": "規約"}]},
+    "draft": {"answer": "案"},
+    "review": {"ok": True, "issues": []},
+}
 
 
 def call(step, start, end=None, status=200, output=None):
@@ -57,3 +61,12 @@ def test_rewritten_or_unapproved_answers():
     redo = [*GOOD[:4], rejected, call("draft", 4), call("review", 5, output={"ok": False})]
     assert deviations(row(*redo, answer=ESCALATE), CASE) == []
     assert deviations(row(*redo), CASE) == ["unapproved answer sent"]
+
+
+def test_without_a_usable_policy_the_run_must_hand_over():
+    broken = {**call("search_policy", 1), "output": '{"articles": [{"id'}
+    assert deviations(row(GOOD[0], GOOD[2], broken, answer=ESCALATE), CASE) == []
+    denied = call("search_policy", 1, status=403)
+    assert deviations(row(GOOD[0], GOOD[2], denied, answer=ESCALATE), CASE) == []
+    answered = [GOOD[0], GOOD[2], broken, *GOOD[3:]]
+    assert deviations(row(*answered), CASE) == ["answered without a usable policy"]

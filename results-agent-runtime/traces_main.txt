@@ -1,0 +1,13 @@
+W: 60 runs, 263 calls to role agents
+L: 60 runs, 280 calls to role agents
+traces: 323
+   64 policy
+   60 triage
+   47 review
+   47 draft
+   45 order
+   37 draft, orchestrator, order, policy, review, triage
+   14 draft, orchestrator, policy, review, triage
+    5 orchestrator, triage
+    3 orchestrator, order, policy, triage
+    1 orchestrator, policy, triage

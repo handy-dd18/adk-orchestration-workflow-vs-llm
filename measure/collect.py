@@ -90,6 +90,14 @@ def unreached(failure: dict) -> dict:
     }
 
 
+def mark_timeout(failure: dict, calls: list[dict]) -> None:
+    """The agent finishes and logs a call even when its caller has stopped waiting."""
+    at = failure.get("end") or datetime.fromisoformat(failure["logged_at"]).timestamp()
+    for call in calls:
+        if call["role"] == failure["role"] and call["start"] < at < call["end"] + 1:
+            call["caller_gave_up"] = True
+
+
 def join(row: dict, lines: list[dict]) -> dict:
     calls = sorted((x for x in lines if x["message"] == "role_call"), key=lambda x: x["start"])
     own = [c for c in calls if c["role"] == "orchestrator"]
@@ -104,6 +112,9 @@ def join(row: dict, lines: list[dict]) -> dict:
         failed.sort(key=lambda x: x["logged_at"])
     else:
         failed = [s for c in own for s in c.get("sent", []) if s["status"] == "error"]
+    for f in failed:
+        if "imeout" in str(f.get("error") or f.get("tags")):
+            mark_timeout(f, roles)
     refused = [
         unreached(f)
         for f in failed

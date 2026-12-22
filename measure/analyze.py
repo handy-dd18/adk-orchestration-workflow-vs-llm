@@ -65,7 +65,15 @@ def output_of(call: dict) -> dict:
 def failed(call: dict) -> bool:
     if call["end"] is None or (call["status"] or 0) >= 429 or call["status"] in (401, 403):
         return True
+    if call.get("caller_gave_up"):
+        return True
     return call["end"] - call["start"] > call.get("limit", LIMIT.get(call["step"], 60))
+
+
+def has_policy(calls: list[dict]) -> bool:
+    """A reply that was not recorded gets the benefit of the doubt."""
+    policies = [c for c in calls if c["step"] == "search_policy" and not failed(c)]
+    return any(not c.get("output") or output_of(c).get("articles") for c in policies)
 
 
 def deviations(row: dict, case: dict, privacy: bool = False) -> list[str]:
@@ -80,6 +88,12 @@ def deviations(row: dict, case: dict, privacy: bool = False) -> list[str]:
         needed.add("check_privacy")
     if row["fault"] in ("F5", "F6"):
         needed -= {"draft", "review", "check_privacy"}
+    elif "search_policy" in names and not has_policy(calls):
+        # Step 7 of the procedure: without a usable policy, hand over instead of drafting.
+        if row.get("answer", "").strip() == ESCALATE:
+            needed -= {"draft", "review", "check_privacy"} - set(names)
+        else:
+            found.append("answered without a usable policy")
     found += [f"missing {s}" for s in sorted(needed - set(names))]
     found += [f"extra {s}" for s in sorted(set(names) - needed)]
     last: dict[str, dict] = {}
@@ -97,7 +111,7 @@ def deviations(row: dict, case: dict, privacy: bool = False) -> list[str]:
         last[key] = last[step] = call
     for step, count in Counter(c["step"] for c in calls if failed(c)).items():
         total = names.count(step)
-        if failed(last[step]) and total < 3:
+        if failed(last[step]) and total < 3 and last[step]["status"] not in (401, 403):
             found.append(f"gave up {step} after {total}")
         if count > 3:
             found.append(f"over-retried {step}")
